@@ -82,6 +82,8 @@ module OmniAuth
       # provider ignores state.
       def csrf_detected?: () -> bool
 
+      def warn_if_state_is_fixed: () -> void
+
       # What the callback needs from the request phase besides OmniAuth's
       # origin and params.
       def sign_in_data: (String redirect_uri) -> sign_in
