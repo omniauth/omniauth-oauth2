@@ -24,7 +24,7 @@ group :test do
     gem "simplecov", "~> 1.3", :require => false
     gem "simplecov-lcov", :require => false
   end
-  gem "webmock", "~> 4.0"
+  gem "webmock", ">= 3.0", "< 5"
 end
 
 group :development do
