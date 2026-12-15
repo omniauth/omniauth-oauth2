@@ -54,13 +54,23 @@ jobs:
     timeout-minutes: 30
     steps:
     - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
     - name: Set up Ruby
       uses: ruby/setup-ruby@v1
       with:
         ruby-version: '4.0'
         bundler-cache: true
     - name: Run mutation tests
+      if: github.event_name != 'pull_request'
       run: bundle exec rake mutant
+    # On a pull request, only mutate the subjects whose source changed since
+    # the base branch. Changes that only touch specs are covered by the full run.
+    - name: Run mutation tests on changed subjects
+      if: github.event_name == 'pull_request'
+      env:
+        BASE_REF: ${{ github.base_ref }}
+      run: bundle exec mutant run --since "origin/$BASE_REF"
 
   coveralls:
     needs: test
