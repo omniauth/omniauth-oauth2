@@ -2,9 +2,9 @@ name: Ruby
 
 on:
   push:
-    branches: [ master, 1.10.x ]
+    branches: [ master, 1.10.x, release-1.10.2 ]
   pull_request:
-    branches: [ master, 1.10.x ]
+    branches: [ master, 1.10.x, release-1.10.2 ]
 
 jobs:
   test:
