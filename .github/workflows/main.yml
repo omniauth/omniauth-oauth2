@@ -5,19 +5,27 @@ on:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+  # The macOS jobs only run nightly, or when the workflow is run by hand.
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
 
 jobs:
   test:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # macOS runners are often short, and a job that never gets one fails the
+    # whole run, so a macOS job can fail without failing the build.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Pushes and pull requests run only on Ubuntu. The nightly run, and a
+        # run started by hand, add macOS.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
         ruby: [2.5, 2.6, 2.7, '3.0', 3.1, 3.2, 3.3, 3.4, '4.0', head, debug, truffleruby, truffleruby-head, jruby, jruby-head]
         # setup-ruby has no Ruby 2.5 build for Apple silicon. The nightly
-        # builds run only on Ubuntu, since macOS runners are often short and
-        # a job that never gets one fails the whole run.
+        # Ruby builds run only on Ubuntu.
         exclude:
         - os: macos-latest
           ruby: 2.5
