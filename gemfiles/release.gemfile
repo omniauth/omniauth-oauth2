@@ -1,0 +1,12 @@
+# The bundle the Push Gem workflow (.github/workflows/gem_push.yml) releases
+# with: the main Gemfile, with json held below 3.
+#
+# rubygems/release-gem signs the gem with sigstore-cli 0.2.3, whose protobug
+# 0.1.0 passes options to JSON.parse that json 3 rejects (ArgumentError:
+# unknown keywords: allow_blank, create_additions, allow_infinity). The
+# signing fails, and release-gem then pushes the gem without its
+# attestation. Nothing in the main Gemfile holds json back, so bundle
+# install picks json 3.
+eval_gemfile File.expand_path("../Gemfile", __dir__)
+
+gem "json", "< 3"

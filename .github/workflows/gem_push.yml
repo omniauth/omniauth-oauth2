@@ -28,6 +28,10 @@ jobs:
     environment: release
     permissions:
       id-token: write # exchange the GitHub OIDC token for a RubyGems.org API key
+    env:
+      # The main Gemfile with json held below 3, so the gem can be signed.
+      # See gemfiles/release.gemfile.
+      BUNDLE_GEMFILE: gemfiles/release.gemfile
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -35,8 +39,10 @@ jobs:
     - name: Set up Ruby
       uses: ruby/setup-ruby@824c0e29fdfc7d689c191c27acc969d2d04b7dd8 # v1.331.0
       with:
-        # Sigstore signing fails on Ruby 4.0, whose json 3 rejects options
-        # that protobug 0.1.0 passes to JSON.parse. Use 3.4 until it's fixed.
+        # Sigstore signing fails with json 3, which rejects options that
+        # protobug 0.1.0 passes to JSON.parse. Ruby 4.0 ships json 3, so use
+        # 3.4, whose json is 2.x. gemfiles/release.gemfile keeps bundle
+        # install from adding json 3.
         ruby-version: '3.4'
         # No cache, so a poisoned cache from another workflow can't reach a release.
         bundler-cache: false

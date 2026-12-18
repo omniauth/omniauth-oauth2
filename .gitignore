@@ -19,3 +19,4 @@ tmp
 .gem_rbs_collection/
 rbs_collection.lock.yaml
 .mutant/
+gemfiles/*.lock
