@@ -9,7 +9,8 @@
 # workflow runs it again to build and push the gem.
 #
 # The gem is pushed with a signed attestation of where it was built. Once
-# it is on RubyGems.org, a second job publishes the GitHub release.
+# it is on RubyGems.org, a second job publishes the GitHub release, and a
+# third checks that RubyGems.org has the attestation.
 name: Push Gem
 
 on:
@@ -83,3 +84,22 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+  # release-gem pushes the gem without its attestation when signing fails,
+  # and the push still succeeds, so check that RubyGems.org has one. It's a
+  # separate job so a missing attestation doesn't hold up the GitHub release.
+  attestation:
+    needs: push
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check that RubyGems.org has an attestation for the gem
+      run: |
+        url="https://rubygems.org/api/v1/attestations/omniauth-oauth2-${GITHUB_REF_NAME#v}.json"
+        for _ in 1 2 3 4 5 6; do
+          if curl -fsS "$url" | jq -e 'length > 0' > /dev/null; then
+            echo "RubyGems.org has an attestation for omniauth-oauth2 ${GITHUB_REF_NAME#v}."
+            exit 0
+          fi
+          sleep 10
+        done
+        echo "::error::RubyGems.org has no attestation for omniauth-oauth2 ${GITHUB_REF_NAME#v}. Signing failed in the push job: look for \"Failed to push with attestation\" in its log."
+        exit 1
