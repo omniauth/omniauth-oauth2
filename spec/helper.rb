@@ -24,6 +24,16 @@ require "webmock/rspec"
 require "omniauth"
 require "omniauth-oauth2"
 
+# Reads the sign-ins OmniAuth remembers in the session, by state, oldest
+# first. OmniAuth 2.4.4 stores them as an array of [state, sign-in] pairs,
+# and earlier versions as a hash, so specs read them through this to pass
+# with either.
+module SignInsHelper
+  def remembered_sign_ins(session)
+    session.fetch("omniauth.sign_ins").to_h
+  end
+end
+
 RSpec.configure do |config|
   config.expect_with :rspec do |c|
     c.syntax = :expect
@@ -31,6 +41,7 @@ RSpec.configure do |config|
   config.extend OmniAuth::Test::StrategyMacros, :type => :strategy
   config.include Rack::Test::Methods
   config.include WebMock::API
+  config.include SignInsHelper
 end
 
 OmniAuth.config.logger = Logger.new(File::NULL)
