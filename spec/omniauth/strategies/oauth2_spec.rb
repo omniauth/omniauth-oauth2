@@ -73,7 +73,7 @@ describe OmniAuth::Strategies::OAuth2 do
 
     # The sign-in the request phase stored, by its state.
     def stored_sign_ins(instance)
-      instance.session.fetch("omniauth.sign_ins")
+      remembered_sign_ins(instance.session)
     end
 
     it "includes random state in the authorize params, and stores a sign-in by it" do
@@ -207,7 +207,8 @@ describe OmniAuth::Strategies::OAuth2 do
 
       instance.send(:build_access_token)
 
-      expect(session).to eq("omniauth.sign_ins" => {})
+      expect(session.keys).to eq(["omniauth.sign_ins"])
+      expect(remembered_sign_ins(session)).to eq({})
     end
 
     it "falls back to the current callback_url when none is stored in session" do
@@ -480,7 +481,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     query = Rack::Utils.parse_query(location.query)
     expect(location.to_s).to start_with("https://example.com/oauth/authorize?")
     expect(query).to include("client_id" => "abc", "response_type" => "code", "redirect_uri" => "http://example.org/auth/example/callback")
-    expect(session["omniauth.sign_ins"].keys).to eq([query["state"]])
+    expect(remembered_sign_ins(session).keys).to eq([query["state"]])
   end
 
   it "exchanges the code for a token that doesn't expire" do
@@ -541,7 +542,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     expect(session.keys).to contain_exactly("omniauth.params", "omniauth.sign_ins")
     # The redirect URI is the callback URL, and the origin and params are
     # empty, so the sign-in stores nothing but its state.
-    expect(session["omniauth.sign_ins"]).to eq(query["state"] => {})
+    expect(remembered_sign_ins(session)).to eq(query["state"] => {})
   end
 
   def start_sign_in(session, path = "/auth/example")
@@ -564,28 +565,28 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     it "finishes each one with its own redirect URI and PKCE verifier, in any order" do
       session = {}
       first = start_sign_in(session, "/auth/example?tab=1")
-      first_verifier = session.fetch("omniauth.sign_ins").fetch(first["state"]).fetch("pkce_verifier")
+      first_verifier = remembered_sign_ins(session).fetch(first["state"]).fetch("pkce_verifier")
       second = start_sign_in(session, "/auth/example?tab=2")
-      expect(session["omniauth.sign_ins"].keys).to eq([first["state"], second["state"]])
+      expect(remembered_sign_ins(session).keys).to eq([first["state"], second["state"]])
 
       finish_sign_in(session, first["state"])
       expect(last_request.env["omniauth.error.type"]).to be_nil
       expect(last_request.env.values_at("omniauth.origin", "omniauth.params")).to eq([nil, {"tab" => "1"}])
       expect(token_request_body).to include(["redirect_uri", first["redirect_uri"]], ["code_verifier", first_verifier])
-      expect(session["omniauth.sign_ins"].keys).to eq([second["state"]])
+      expect(remembered_sign_ins(session).keys).to eq([second["state"]])
 
       finish_sign_in(session, second["state"])
       expect(last_request.env["omniauth.error.type"]).to be_nil
       expect(last_request.env.values_at("omniauth.origin", "omniauth.params")).to eq([nil, {"tab" => "2"}])
       expect(token_request_body).to include(["redirect_uri", second["redirect_uri"]])
       expect(token_request_body.assoc("code_verifier")).not_to eq(["code_verifier", first_verifier])
-      expect(session["omniauth.sign_ins"]).to eq({})
+      expect(remembered_sign_ins(session)).to eq({})
     end
 
     it "keeps the latest #{OmniAuth::Strategy::SignIns::MAX_REMEMBERED_SIGN_INS}, dropping the oldest" do
       session = {}
       states = Array.new(OmniAuth::Strategy::SignIns::MAX_REMEMBERED_SIGN_INS + 1) { start_sign_in(session)["state"] }
-      expect(session["omniauth.sign_ins"].keys).to eq(states.drop(1))
+      expect(remembered_sign_ins(session).keys).to eq(states.drop(1))
       finish_sign_in(session, states.first)
       expect(last_request.env["omniauth.error.type"]).to eq(:csrf_detected)
       finish_sign_in(session, states[1])
@@ -606,7 +607,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
       state = start_sign_in(session)["state"]
       get "/auth/example/callback", {"state" => state, "error" => "access_denied"}, "rack.session" => session
       expect(last_request.env["omniauth.error.type"]).to eq(:access_denied)
-      expect(session["omniauth.sign_ins"]).to eq({})
+      expect(remembered_sign_ins(session)).to eq({})
     end
   end
 
@@ -629,14 +630,15 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     states = %w[a b a]
     strategy.option :state, ->(_env) { states.shift }
     3.times { start_sign_in(session) }
-    expect(session["omniauth.sign_ins"].keys).to eq(%w[b a])
+    expect(remembered_sign_ins(session).keys).to eq(%w[b a])
   end
 
   it "changes stored sign-ins by assigning the session key, not in place" do
     session = {}
     state = start_sign_in(session)["state"]
     start_sign_in(session)
-    session["omniauth.sign_ins"] = session["omniauth.sign_ins"].each_value(&:freeze).freeze
+    remembered_sign_ins(session).each_value(&:freeze)
+    session["omniauth.sign_ins"].freeze
     stub_token("access_token" => "token")
     finish_sign_in(session, state)
     expect(last_request.env["omniauth.error.type"]).to be_nil
@@ -649,7 +651,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
   it "accepts stored sign-ins in a Hash subclass, like HashWithIndifferentAccess" do
     session = {}
     state = start_sign_in(session)["state"]
-    session["omniauth.sign_ins"] = Class.new(Hash).new.merge!(session["omniauth.sign_ins"])
+    session["omniauth.sign_ins"] = Class.new(Hash).new.merge!(remembered_sign_ins(session))
     stub_token("access_token" => "token")
     finish_sign_in(session, state)
     expect(last_request.env["omniauth.error.type"]).to be_nil
@@ -663,14 +665,14 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
       state = start_sign_in(session)["state"]
       get "/auth/example/callback", {"state" => state, "error" => "access_denied"}, "rack.session" => session
       expect(last_request.env["omniauth.error.type"]).to eq(:access_denied)
-      expect(session).to include("omniauth.sign_ins" => {})
+      expect(remembered_sign_ins(session)).to eq({})
     end
   end
 
   it "replaces stored sign-ins that aren't a hash" do
     session = {"omniauth.sign_ins" => "junk"}
     state = start_sign_in(session)["state"]
-    expect(session["omniauth.sign_ins"].keys).to eq([state])
+    expect(remembered_sign_ins(session).keys).to eq([state])
   end
 
   it "fails with :csrf_detected when the stored sign-ins aren't a hash, leaving them alone" do
@@ -713,7 +715,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
       allow(OmniAuth).to receive(:logger).and_return(Logger.new(log))
       session = {}
       expect(authorize_query(session)).to include("state" => "fixed")
-      expect(session["omniauth.sign_ins"].keys).to eq(["fixed"])
+      expect(remembered_sign_ins(session).keys).to eq(["fixed"])
       expect(log.string).to include("WARN -- : (example) The :state option is a fixed value")
     end
   end
@@ -724,7 +726,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     it "sends the S256 challenge for a 43-character verifier it stores in the session" do
       session = {}
       query = authorize_query(session)
-      verifier = session.fetch("omniauth.sign_ins").fetch(query["state"]).fetch("pkce_verifier")
+      verifier = remembered_sign_ins(session).fetch(query["state"]).fetch("pkce_verifier")
       expect(verifier).to match(/\A[A-Za-z0-9_-]{43}\z/)
       expect(Base64.urlsafe_decode64(verifier).bytesize).to eq(32)
       expect(query).to include("code_challenge" => Base64.urlsafe_encode64(Digest::SHA256.digest(verifier), :padding => false), "code_challenge_method" => "S256")
@@ -754,7 +756,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
       session["omniauth.sign_ins"]["secret"]["pkce_verifier"] = "verifier"
       callback
       expect(token_request_body).to include(%w[code_verifier verifier])
-      expect(session["omniauth.sign_ins"]).to eq({})
+      expect(remembered_sign_ins(session)).to eq({})
     end
   end
 
@@ -764,7 +766,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     it "uses them for the challenge" do
       session = {}
       query = authorize_query(session)
-      verifier = session.fetch("omniauth.sign_ins").fetch(query["state"]).fetch("pkce_verifier")
+      verifier = remembered_sign_ins(session).fetch(query["state"]).fetch("pkce_verifier")
       expect(query).to include("code_challenge" => "challenge for #{verifier}", "code_challenge_method" => "plain")
     end
   end
@@ -791,7 +793,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     stub_token("access_token" => "token")
     get "/auth/example/callback", {"code" => "code", "state" => query["state"]}, "rack.session" => session
     expect(token_request_body).to include(["redirect_uri", query["redirect_uri"]])
-    expect(session["omniauth.sign_ins"]).to eq({})
+    expect(remembered_sign_ins(session)).to eq({})
   end
 
   context "with a redirect URI in the client options" do
@@ -843,7 +845,7 @@ describe "OmniAuth::Strategies::OAuth2 request and callback", :mutant_expression
     state = authorize_query(session)["state"]
     get "/auth/example/callback", {"code" => "code", "state" => "wrong"}, "rack.session" => session
     expect(last_request.env["omniauth.error.type"]).to eq(:csrf_detected)
-    expect(session["omniauth.sign_ins"].keys).to eq([state])
+    expect(remembered_sign_ins(session).keys).to eq([state])
   end
 
   context "with token params and options" do
